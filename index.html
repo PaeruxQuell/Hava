@@ -21,7 +21,7 @@
 }
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:15px}
-header{position:sticky;top:0;z-index:5;background:rgba(15,23,32,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 16px}
+header{position:sticky;top:0;z-index:2000;background:rgba(15,23,32,.96);backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 16px}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:1200px;margin:0 auto}
 .brand{font-weight:700;margin-right:8px;white-space:nowrap}
 select,input,button{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
@@ -95,9 +95,13 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
 .favcard .t{font-size:26px;font-weight:700}
 
 /* radar */
-#radarMap{height:420px;border-radius:10px;background:#0b121a}
+#radarMap{height:420px;border-radius:10px;background:#0b121a;position:relative;z-index:0;isolation:isolate}
 .radarbar{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
-.radarbar input[type=range]{flex:1;min-width:140px;padding:0;background:transparent;border:none;accent-color:var(--accent);height:24px}
+.radarbar input[type=range]{flex:1;min-width:140px;padding:0;background:transparent;border:none;height:24px;-webkit-appearance:none;appearance:none;cursor:pointer}
+.radarbar input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+.radarbar input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+.radarbar input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--accent);border:2px solid #04121f;margin-top:-6px}
+.radarbar input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid #04121f}
 .osm-dark{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.5)}
 .leaflet-container{font:inherit}
 .leaflet-control-attribution{font-size:10px}
@@ -173,7 +177,7 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
   <a href="https://www.meteoalarm.org/en/live/region/TR" target="_blank" rel="noopener">MeteoAlarm</a>.
   Hiçbir tahmin %100 doğru değildir; “Model Uyumu” bölümü tahminin ne kadar güvenilir olduğunu gösterir. Sayfa 30 dakikada bir kendini yeniler.
   <div id="verLine" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-    🏷️ Versiyon <b style="color:var(--text)">v5</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:26</b>
+    🏷️ Versiyon <b style="color:var(--text)">v6</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:32</b>
     · Hava verisi en son: <b style="color:var(--text)" id="dataTime">–</b>
     <span id="verCheck"></span>
   </div>
@@ -1031,7 +1035,7 @@ async function renderFavCompare(){
 /* ---------- başlangıç ---------- */
 /* ---------- sürüm kontrolü ---------- */
 // Bu sayfanın sürümü; GitHub'daki version.json daha yeni bir sürüm gösterirse kullanıcıya haber verilir.
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 async function checkVersion(){
   if(!/^https?:$/.test(location.protocol)) return;   // bilgisayardan dosya olarak açıldıysa kontrol yok
   try{
