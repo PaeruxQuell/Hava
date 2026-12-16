@@ -1,7 +1,7 @@
 // Hava Durumum — service worker
 // Sayfanın kendisi (index.html, ikonlar) önbelleğe alınır; böylece uygulama gibi hızlı açılır.
 // Hava durumu verileri (Open-Meteo, radar, harita) HİÇ önbelleğe alınmaz, her zaman canlı çekilir.
-const CACHE = 'hava-v2';
+const CACHE = 'hava-v4';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -20,6 +20,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return; // dış istekler (API) doğrudan ağa gider
+  if (url.pathname.endsWith('version.json')) return;                       // sürüm kontrolü her zaman canlı
 
   // Sayfa: önce ağ (güncel sürüm gelsin), internet yoksa önbellek
   if (req.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
