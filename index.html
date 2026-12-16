@@ -102,6 +102,15 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
 .radarbar input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
 .radarbar input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--accent);border:2px solid #04121f;margin-top:-6px}
 .radarbar input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--accent);border:2px solid #04121f}
+.rlegend{margin-top:10px;background:var(--panel2);border-radius:10px;padding:10px 12px}
+.rlegend h3{margin:0 0 8px;font-size:14px}
+.rlbar{display:flex;border-radius:6px;overflow:hidden;height:14px}
+.rlbar div{flex:1}
+.rlrows{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 14px;margin-top:8px}
+.rlrow{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.35}
+.rlrow i{flex:0 0 26px;height:14px;border-radius:3px;margin-top:2px;border:1px solid rgba(255,255,255,.15)}
+.rlrow b{display:block}
+.rlrow span{color:var(--muted);font-size:12px}
 .osm-dark{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9) saturate(.5)}
 .leaflet-container{font:inherit}
 .leaflet-control-attribution{font-size:10px}
@@ -177,7 +186,7 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
   <a href="https://www.meteoalarm.org/en/live/region/TR" target="_blank" rel="noopener">MeteoAlarm</a>.
   Hiçbir tahmin %100 doğru değildir; “Model Uyumu” bölümü tahminin ne kadar güvenilir olduğunu gösterir. Sayfa 30 dakikada bir kendini yeniler.
   <div id="verLine" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-    🏷️ Versiyon <b style="color:var(--text)">v7</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:45</b>
+    🏷️ Versiyon <b style="color:var(--text)">v8</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:50</b>
     · Hava verisi en son: <b style="color:var(--text)" id="dataTime">–</b>
     <span id="verCheck"></span>
   </div>
@@ -883,6 +892,38 @@ function renderMarine(){
 
 /* ---------- radar ---------- */
 const radar = { card:null, map:null, base:null, marker:null, layers:[], frames:[], idx:0, timer:null, loadedAt:0 };
+/* Radar renk açıklaması — RainViewer "Universal Blue" (şema 2) renk tablosu.
+   dBZ → mm/saat dönüşümü Marshall-Palmer bağıntısıyla (Z = 200·R^1.6) yapılmıştır; yaklaşık değerlerdir. */
+const RADAR_RAIN = [
+  {c:'#928871', d:'5–10',  mm:'< 0,2', t:'Çok zayıf yansıma', n:'Çisenti veya yere ulaşmayan yağış; çoğu zaman ıslatmaz.'},
+  {c:'#cec087', d:'10–15', mm:'0,2–0,3', t:'Çisenti', n:'Hafif nem, şemsiyesiz idare edilir.'},
+  {c:'#88ddee', d:'15–20', mm:'0,3–0,7', t:'Hafif yağmur', n:'Zemini ıslatır.'},
+  {c:'#00a3e0', d:'20–25', mm:'0,7–1,3', t:'Hafif yağmur', n:'Şemsiye gerekir.'},
+  {c:'#0077aa', d:'25–30', mm:'1,3–2,7', t:'Orta yağmur', n:'Islatır, kısa yürüyüşte bile.'},
+  {c:'#005588', d:'30–35', mm:'2,7–5,6', t:'Orta yağmur', n:'Su birikintileri oluşur.'},
+  {c:'#ffee00', d:'35–40', mm:'5,6–12', t:'Kuvvetli yağmur', n:'Görüş azalır, yollar su tutar.'},
+  {c:'#ffaa00', d:'40–45', mm:'12–24', t:'Çok kuvvetli', n:'Sağanak; şemsiye zor korur.'},
+  {c:'#ff4400', d:'45–50', mm:'24–49', t:'Şiddetli sağanak', n:'Ani sel / su baskını riski.'},
+  {c:'#c10000', d:'50–55', mm:'49–100', t:'Aşırı', n:'Sel riski yüksek, fırtına hücresi.'},
+  {c:'#ff77ff', d:'55–65', mm:'100+', t:'Fırtına çekirdeği', n:'Büyük olasılıkla dolu.'},
+  {c:'#ffffff', d:'65+',   mm:'—', t:'Dolu', n:'Çok güçlü fırtına; iri dolu olabilir.'}
+];
+const RADAR_SNOW = ['#c3ffff','#bfffff','#9fdfff','#7fbfff','#5f9fff','#4f8fff','#3f7fff','#2f6fff','#1f5fff','#0f4fff','#003fff','#000fff'];
+function radarLegendHTML(){
+  return `<div class="rlegend">
+    <h3>🎨 Renkler ne anlama geliyor?</h3>
+    <div class="muted" style="font-size:12px;margin-bottom:4px">Yağmur — soldan sağa şiddet artar</div>
+    <div class="rlbar">${RADAR_RAIN.map(r=>`<div style="background:${r.c}" title="${r.t}${r.mm==='—' ? '' : ': ~'+r.mm+' mm/saat'}"></div>`).join('')}</div>
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:2px"><span>çok zayıf</span><span>orta</span><span>kuvvetli</span><span>aşırı / dolu</span></div>
+    <div class="muted" style="font-size:12px;margin:8px 0 4px">Kar — açık maviden koyu maviye yoğunluk artar</div>
+    <div class="rlbar">${RADAR_SNOW.map(c=>`<div style="background:${c}"></div>`).join('')}</div>
+    <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-top:2px"><span>hafif kar</span><span>orta</span><span>yoğun kar</span></div>
+    <details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Ayrıntılı tablo (yaklaşık mm/saat karşılıkları)</summary>
+      <div class="rlrows">${RADAR_RAIN.map(r=>`<div class="rlrow"><i style="background:${r.c}"></i><div><b>${r.t}</b><span>${r.mm==='—' ? '' : '~'+r.mm+' mm/saat · '}${r.n}</span></div></div>`).join('')}</div>
+      <div class="muted" style="font-size:12px;margin-top:8px">Renk, radarın ölçtüğü yansıma gücünü (dBZ) gösterir; mm/saat karşılıkları yaklaşıktır. Dolu ve ıslak kar radarda olduğundan kuvvetli görünebilir. Bej alanlar çoğu zaman yere ulaşmayan çok zayıf yağıştır.</div>
+    </details>
+  </div>`;
+}
 function mountRadar(){
   const slot = $('#radarSlot'); if(!slot) return;
   if(!radar.card){
@@ -896,9 +937,11 @@ function mountRadar(){
         <span id="rTime" class="muted" style="min-width:110px"></span>
         <button class="ghost" id="rCenter" title="Seçili konuma geri dön">📍 Ortala</button>
       </div>
+      <div id="rLegend"></div>
       <div id="rZoomNote" class="muted" style="font-size:12.5px;margin-top:6px;display:none;color:var(--sun)">🔍 Yakın görünüm: sokaklar ayrıntılı, ancak radar en fazla bölge düzeyinde ölçüldüğü için büyütülerek gösteriliyor (ayrıntı artmaz).</div>
       <div class="muted" style="font-size:12.5px;margin-top:6px">Gerçek radar gözlemidir, ileriye dönük tahmin içermez. Yağmurun hangi yöne ilerlediğini görmek için oynat. Radar kapsamı bazı bölgelerde (özellikle doğu ve dağlık yerler) zayıf olabilir. Fare tekerleğiyle yakınlaştırmak için haritaya bir kez tıkla; telefonda iki parmakla yaklaştır.</div>`;
     radar.card.querySelector('#rCenter').addEventListener('click', ()=>{ if(radar.map && state.loc) radar.map.setView([state.loc.lat, state.loc.lon], Math.max(radar.map.getZoom(), 10)); });
+    radar.card.querySelector('#rLegend').innerHTML = radarLegendHTML();
     radar.card.querySelector('#rPlay').addEventListener('click', toggleRadarPlay);
     radar.card.querySelector('#rRange').addEventListener('input', e=>{ stopRadar(); showRadarFrame(+e.target.value); });
   }
@@ -1042,7 +1085,7 @@ async function renderFavCompare(){
 /* ---------- başlangıç ---------- */
 /* ---------- sürüm kontrolü ---------- */
 // Bu sayfanın sürümü; GitHub'daki version.json daha yeni bir sürüm gösterirse kullanıcıya haber verilir.
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 async function checkVersion(){
   if(!/^https?:$/.test(location.protocol)) return;   // bilgisayardan dosya olarak açıldıysa kontrol yok
   try{
