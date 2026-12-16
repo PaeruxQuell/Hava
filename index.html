@@ -177,7 +177,7 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
   <a href="https://www.meteoalarm.org/en/live/region/TR" target="_blank" rel="noopener">MeteoAlarm</a>.
   Hiçbir tahmin %100 doğru değildir; “Model Uyumu” bölümü tahminin ne kadar güvenilir olduğunu gösterir. Sayfa 30 dakikada bir kendini yeniler.
   <div id="verLine" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-    🏷️ Versiyon <b style="color:var(--text)">v6</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:32</b>
+    🏷️ Versiyon <b style="color:var(--text)">v7</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:45</b>
     · Hava verisi en son: <b style="color:var(--text)" id="dataTime">–</b>
     <span id="verCheck"></span>
   </div>
@@ -894,8 +894,11 @@ function mountRadar(){
         <button class="ghost" id="rPlay">▶ Oynat</button>
         <input type="range" id="rRange" min="0" max="0" value="0" aria-label="Radar zamanı">
         <span id="rTime" class="muted" style="min-width:110px"></span>
+        <button class="ghost" id="rCenter" title="Seçili konuma geri dön">📍 Ortala</button>
       </div>
-      <div class="muted" style="font-size:12.5px;margin-top:6px">Gerçek radar gözlemidir, ileriye dönük tahmin içermez. Yağmurun hangi yöne ilerlediğini görmek için oynat. Radar kapsamı bazı bölgelerde (özellikle doğu ve dağlık yerler) zayıf olabilir.</div>`;
+      <div id="rZoomNote" class="muted" style="font-size:12.5px;margin-top:6px;display:none;color:var(--sun)">🔍 Yakın görünüm: sokaklar ayrıntılı, ancak radar en fazla bölge düzeyinde ölçüldüğü için büyütülerek gösteriliyor (ayrıntı artmaz).</div>
+      <div class="muted" style="font-size:12.5px;margin-top:6px">Gerçek radar gözlemidir, ileriye dönük tahmin içermez. Yağmurun hangi yöne ilerlediğini görmek için oynat. Radar kapsamı bazı bölgelerde (özellikle doğu ve dağlık yerler) zayıf olabilir. Fare tekerleğiyle yakınlaştırmak için haritaya bir kez tıkla; telefonda iki parmakla yaklaştır.</div>`;
+    radar.card.querySelector('#rCenter').addEventListener('click', ()=>{ if(radar.map && state.loc) radar.map.setView([state.loc.lat, state.loc.lon], Math.max(radar.map.getZoom(), 10)); });
     radar.card.querySelector('#rPlay').addEventListener('click', toggleRadarPlay);
     radar.card.querySelector('#rRange').addEventListener('input', e=>{ stopRadar(); showRadarFrame(+e.target.value); });
   }
@@ -903,10 +906,14 @@ function mountRadar(){
   const loc = state.loc;
   if(!window.L){ radar.card.querySelector('#radarMap').innerHTML = '<div class="muted" style="padding:20px">Harita kütüphanesi yüklenemedi (internet bağlantısını kontrol et).</div>'; return; }
   if(!radar.map){
-    const map = L.map(radar.card.querySelector('#radarMap'), {zoomControl:true, scrollWheelZoom:false}).setView([loc.lat, loc.lon], 8);
+    const map = L.map(radar.card.querySelector('#radarMap'), {zoomControl:true, scrollWheelZoom:false, maxZoom:16, minZoom:4}).setView([loc.lat, loc.lon], 8);
+    // Tekerlekle yakınlaştırma: haritaya tıklayınca açılır, fare haritadan çıkınca kapanır (sayfa kaydırmayı engellemesin)
+    map.on('click focus', ()=>map.scrollWheelZoom.enable());
+    map.getContainer().addEventListener('mouseleave', ()=>map.scrollWheelZoom.disable());
+    map.on('zoomend', ()=>{ const n = radar.card.querySelector('#rZoomNote'); if(n) n.style.display = map.getZoom() >= 10 ? 'block' : 'none'; });
     // Altlık: OpenStreetMap (anahtar gerektirmez). Koyu görünüm CSS filtresiyle (.osm-dark) verilir.
     radar.base = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 12, className: 'osm-dark', referrerPolicy: 'strict-origin-when-cross-origin',
+      maxZoom: 16, className: 'osm-dark', referrerPolicy: 'strict-origin-when-cross-origin',
       attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'}).addTo(map);
     radar.marker = L.marker([loc.lat, loc.lon], {interactive:false, icon: L.divIcon({className:'', iconSize:[18,18], iconAnchor:[9,9],
       html:'<div style="width:18px;height:18px;border-radius:50%;border:3px solid #ffc94d;background:rgba(255,201,77,.35);box-shadow:0 0 6px #000"></div>'})}).addTo(map);
@@ -926,7 +933,7 @@ async function loadRadarFrames(){
     radar.layers.forEach(l=>radar.map.removeLayer(l));
     radar.frames = frames;
     radar.layers = frames.map((f,i)=>L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-      opacity: 0, maxNativeZoom: 7, maxZoom: 12, zIndex: 10+i,
+      opacity: 0, maxNativeZoom: 7, maxZoom: 16, zIndex: 10+i,   // ücretsiz radar verisi en fazla 7. seviye; üstü büyütülür
       attribution: i===frames.length-1 ? 'Radar © <a href="https://www.rainviewer.com/">RainViewer</a>' : ''}).addTo(radar.map));
     radar.loadedAt = Date.now();
     const r = radar.card.querySelector('#rRange'); r.max = frames.length-1;
@@ -1035,7 +1042,7 @@ async function renderFavCompare(){
 /* ---------- başlangıç ---------- */
 /* ---------- sürüm kontrolü ---------- */
 // Bu sayfanın sürümü; GitHub'daki version.json daha yeni bir sürüm gösterirse kullanıcıya haber verilir.
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 async function checkVersion(){
   if(!/^https?:$/.test(location.protocol)) return;   // bilgisayardan dosya olarak açıldıysa kontrol yok
   try{
