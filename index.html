@@ -173,7 +173,8 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
   <a href="https://www.meteoalarm.org/en/live/region/TR" target="_blank" rel="noopener">MeteoAlarm</a>.
   Hiçbir tahmin %100 doğru değildir; “Model Uyumu” bölümü tahminin ne kadar güvenilir olduğunu gösterir. Sayfa 30 dakikada bir kendini yeniler.
   <div id="verLine" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-    🏷️ Sürüm <b style="color:var(--text)">v4</b> · güncelleme: <b style="color:var(--text)">16.12.2026 16:20</b>
+    🏷️ Versiyon <b style="color:var(--text)">v5</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:26</b>
+    · Hava verisi en son: <b style="color:var(--text)" id="dataTime">–</b>
     <span id="verCheck"></span>
   </div>
 </footer>
@@ -407,6 +408,7 @@ async function loadForecast(loc){
     renderModels();
     state.updated = new Date();
     setStatus('Güncellendi: ' + state.updated.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}));
+    $('#dataTime').textContent = state.updated.toLocaleString('tr-TR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
   }catch(e){ if(tok === state.tok) showError(e); }
 }
 
@@ -1029,7 +1031,7 @@ async function renderFavCompare(){
 /* ---------- başlangıç ---------- */
 /* ---------- sürüm kontrolü ---------- */
 // Bu sayfanın sürümü; GitHub'daki version.json daha yeni bir sürüm gösterirse kullanıcıya haber verilir.
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 async function checkVersion(){
   if(!/^https?:$/.test(location.protocol)) return;   // bilgisayardan dosya olarak açıldıysa kontrol yok
   try{
