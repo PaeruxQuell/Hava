@@ -186,7 +186,7 @@ button.star{background:none;border:none;font-size:24px;padding:0 4px;color:var(-
   <a href="https://www.meteoalarm.org/en/live/region/TR" target="_blank" rel="noopener">MeteoAlarm</a>.
   Hiçbir tahmin %100 doğru değildir; “Model Uyumu” bölümü tahminin ne kadar güvenilir olduğunu gösterir. Sayfa 30 dakikada bir kendini yeniler.
   <div id="verLine" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">
-    🏷️ Versiyon <b style="color:var(--text)">v8</b> · Site güncellemesi: <b style="color:var(--text)">16.12.2026 16:50</b>
+    🏷️ Versiyon <b style="color:var(--text)">v9</b> · Site güncellemesi: <b style="color:var(--text)">21.12.2026 13:32</b>
     · Hava verisi en son: <b style="color:var(--text)" id="dataTime">–</b>
     <span id="verCheck"></span>
   </div>
@@ -891,7 +891,7 @@ function renderMarine(){
 }
 
 /* ---------- radar ---------- */
-const radar = { card:null, map:null, base:null, marker:null, layers:[], frames:[], idx:0, timer:null, loadedAt:0 };
+const radar = { card:null, map:null, base:null, marker:null, layers:[], frames:[], host:'', idx:0, timer:null, loadedAt:0 };
 /* Radar renk açıklaması — RainViewer "Universal Blue" (şema 2) renk tablosu.
    dBZ → mm/saat dönüşümü Marshall-Palmer bağıntısıyla (Z = 200·R^1.6) yapılmıştır; yaklaşık değerlerdir. */
 const RADAR_RAIN = [
@@ -960,6 +960,9 @@ function mountRadar(){
       attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'}).addTo(map);
     radar.marker = L.marker([loc.lat, loc.lon], {interactive:false, icon: L.divIcon({className:'', iconSize:[18,18], iconAnchor:[9,9],
       html:'<div style="width:18px;height:18px;border-radius:50%;border:3px solid #ffc94d;background:rgba(255,201,77,.35);box-shadow:0 0 6px #000"></div>'})}).addTo(map);
+    map.attributionControl.addAttribution('Radar © <a href="https://www.rainviewer.com/">RainViewer</a>');
+    // Harita kaydırılınca/yakınlaştırılınca oynatmayı durdur: aksi halde 7 karenin hepsi yeni alan için aynı anda istek yapar
+    map.on('movestart zoomstart', ()=>{ if(radar.timer) stopRadar(); });
     radar.map = map;   // yalnızca harita tam kurulduysa kaydet
   } else {
     radar.map.setView([loc.lat, loc.lon], radar.map.getZoom());
@@ -968,46 +971,121 @@ function mountRadar(){
   setTimeout(()=>radar.map.invalidateSize(), 60);
   if(Date.now() - radar.loadedAt > 5*60*1000) loadRadarFrames();
 }
+/* RainViewer ücretsiz sürüm sınırı: IP başına dakikada 100 karo isteği. Sınır aşılırsa karolar reddedilir ve
+   haritada yağış "cetvelle kesilmiş" gibi görünür. Bu yüzden tüm radar karo istekleri bu sıradan geçer:
+   son 60 saniyede en fazla RV_LIMIT istek gönderilir, fazlası sıraya alınır. */
+const RV_LIMIT = 90, rvSent = [], rvWait = [];
+let rvTimer = null;
+function rvQueue(job){ rvWait.push(job); rvPump(); }
+function rvPump(){
+  const now = Date.now();
+  while(rvSent.length && now - rvSent[0] > 60000) rvSent.shift();
+  while(rvWait.length && rvSent.length < RV_LIMIT){
+    const job = rvWait.shift();
+    if(job()) rvSent.push(Date.now());          // job, isteği gerçekten gönderdiyse true döner
+  }
+  clearTimeout(rvTimer);
+  if(rvWait.length) rvTimer = setTimeout(rvPump, Math.max(250, 60000 - (now - rvSent[0]) + 50));
+  updateRadarStatus();
+}
+// Radar karo katmanı: istekleri sıraya sokar, reddedilen karoyu 20 sn / 40 sn sonra tekrar dener
+let RVLayer = null;
+function makeRVLayerClass(){
+  RVLayer = L.TileLayer.extend({
+    createTile(coords, done){
+      const tile = document.createElement('img');
+      tile.alt = ''; tile.setAttribute('role', 'presentation'); tile._tries = 0;
+      L.DomEvent.on(tile, 'load', L.Util.bind(this._tileOnLoad, this, done, tile));
+      L.DomEvent.on(tile, 'error', ()=>{
+        if(tile._tries < 2){
+          tile._tries++;
+          setTimeout(()=>this._rvLoad(tile, coords), 20000 * tile._tries);
+        } else this._tileOnError(done, tile, new Error('radar karosu yüklenemedi'));
+      });
+      setTimeout(()=>this._rvLoad(tile, coords), 0);   // karo sayfaya eklendikten sonra sıraya gir
+      return tile;
+    },
+    _rvLoad(tile, coords){
+      rvQueue(()=>{
+        if(!this._map || !tile.isConnected) return false;   // karo artık ekranda değil: istek gönderme
+        tile.src = this.getTileUrl(coords) + (tile._tries ? `?r=${tile._tries}` : '');
+        return true;
+      });
+    }
+  });
+}
+function radarLayer(i){
+  let l = radar.layers[i];
+  if(!l){
+    l = radar.layers[i] = new RVLayer(`${radar.host}${radar.frames[i].path}/256/{z}/{x}/{y}/2/1_1.png`, {
+      opacity: 0, maxNativeZoom: 7, maxZoom: 16, zIndex: 10 + i,   // ücretsiz radar verisi en fazla 7. seviye; üstü büyütülür
+      updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 0 });
+    l.on('load loading', updateRadarStatus);
+  }
+  if(!radar.map.hasLayer(l)) l.addTo(radar.map);
+  return l;
+}
+// Oynatılmıyorken yalnızca görünen kare haritada kalsın (kaydırınca diğer kareler boşuna istek yapmasın)
+function pruneRadar(){
+  radar.layers.forEach((l,k)=>{ if(l && k !== radar.idx && radar.map.hasLayer(l)) radar.map.removeLayer(l); });
+}
 async function loadRadarFrames(){
   try{
     const j = await getJSON('https://api.rainviewer.com/public/weather-maps.json');
-    const frames = (j.radar && j.radar.past) || [];
-    if(!frames.length || !radar.map) return;
-    radar.layers.forEach(l=>radar.map.removeLayer(l));
-    radar.frames = frames;
-    radar.layers = frames.map((f,i)=>L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-      opacity: 0, maxNativeZoom: 7, maxZoom: 16, zIndex: 10+i,   // ücretsiz radar verisi en fazla 7. seviye; üstü büyütülür
-      attribution: i===frames.length-1 ? 'Radar © <a href="https://www.rainviewer.com/">RainViewer</a>' : ''}).addTo(radar.map));
+    const past = (j.radar && j.radar.past) || [];
+    if(!past.length || !radar.map) return;
+    if(!RVLayer) makeRVLayerClass();
+    stopRadar();
+    radar.layers.forEach(l=>{ if(l) radar.map.removeLayer(l); });
+    // Animasyon için 20 dakika arayla en fazla 7 kare (en son kare her zaman dahil)
+    radar.frames = past.filter((_,i)=>(past.length - 1 - i) % 2 === 0).slice(-7);
+    radar.host = j.host;
+    radar.layers = new Array(radar.frames.length).fill(null);
     radar.loadedAt = Date.now();
-    const r = radar.card.querySelector('#rRange'); r.max = frames.length-1;
-    showRadarFrame(frames.length-1);
+    const r = radar.card.querySelector('#rRange'); r.max = radar.frames.length - 1;
+    showRadarFrame(radar.frames.length - 1);
   }catch(e){
     radar.card.querySelector('#rTime').textContent = 'Radar verisi alınamadı';
   }
 }
 function showRadarFrame(i){
-  if(!radar.layers.length) return;
+  if(!radar.frames.length) return;
   radar.idx = i;
-  radar.layers.forEach((l,k)=>l.setOpacity(k===i ? .75 : 0));
+  radarLayer(i).setOpacity(.75);
+  radar.layers.forEach((l,k)=>{ if(l && k !== i) l.setOpacity(0); });
+  if(!radar.timer) pruneRadar();
   radar.card.querySelector('#rRange').value = i;
-  const d = new Date(radar.frames[i].time*1000);
-  const ago = Math.round((Date.now()-d)/60000);
-  radar.card.querySelector('#rTime').textContent = d.toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',timeZone:TZ}) + (i===radar.frames.length-1 ? ` (en son, ${ago} dk önce)` : '');
+  updateRadarStatus();
 }
-function stopRadar(){ clearInterval(radar.timer); radar.timer = null; const b = radar.card && radar.card.querySelector('#rPlay'); if(b) b.textContent = '▶ Oynat'; }
+function updateRadarStatus(){
+  if(!radar.card || !radar.frames.length) return;
+  const i = radar.idx, f = radar.frames[i]; if(!f) return;
+  const d = new Date(f.time * 1000), ago = Math.round((Date.now() - d) / 60000);
+  const l = radar.layers[i];
+  const busy = (l && l.isLoading && l.isLoading()) || rvWait.length;
+  radar.card.querySelector('#rTime').textContent =
+    d.toLocaleTimeString('tr-TR', {hour:'2-digit', minute:'2-digit', timeZone:TZ}) +
+    (i === radar.frames.length - 1 ? ` (en son, ${ago} dk önce)` : '') +
+    (busy ? ' · yükleniyor…' : '');
+}
+function stopRadar(){ clearInterval(radar.timer); radar.timer = null; const b = radar.card && radar.card.querySelector('#rPlay'); if(b) b.textContent = '▶ Oynat'; if(radar.map && radar.frames.length) pruneRadar(); }
 function toggleRadarPlay(){
   if(radar.timer){ stopRadar(); return; }
-  if(!radar.layers.length) return;
+  if(!radar.frames.length) return;
   radar.card.querySelector('#rPlay').textContent = '⏸ Durdur';
-  if(radar.idx === radar.layers.length-1) showRadarFrame(0);   // en sondaysa baştan başla
-  // son kareye gelince kısa bir duraklama yapıp başa döner
+  radar.timer = -1;   // oynatma başladı (showRadarFrame silme yapmasın)
+  if(radar.idx === radar.frames.length - 1) showRadarFrame(0);   // en sondaysa baştan başla
+  radarLayer((radar.idx + 1) % radar.frames.length);              // bir sonraki kareyi önceden yükle
   let hold = 0;
   radar.timer = setInterval(()=>{
-    const n = radar.layers.length;
-    if(radar.idx === n-1 && hold++ < 3) return;
+    const n = radar.frames.length, next = (radar.idx + 1) % n;
+    if(radar.idx === n - 1 && hold++ < 3) return;                  // son karede kısa duraklama
+    const nl = radarLayer(next);
+    if(nl.isLoading()) { updateRadarStatus(); return; }            // sonraki kare yüklenmeden geçme
     hold = 0;
-    showRadarFrame((radar.idx+1) % n);
-  }, 600);
+    showRadarFrame(next);
+    radarLayer((next + 1) % n);                                    // bir sonrakini önceden yükle
+  }, 700);
 }
 
 /* ---------- favoriler ---------- */
@@ -1085,7 +1163,7 @@ async function renderFavCompare(){
 /* ---------- başlangıç ---------- */
 /* ---------- sürüm kontrolü ---------- */
 // Bu sayfanın sürümü; GitHub'daki version.json daha yeni bir sürüm gösterirse kullanıcıya haber verilir.
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 async function checkVersion(){
   if(!/^https?:$/.test(location.protocol)) return;   // bilgisayardan dosya olarak açıldıysa kontrol yok
   try{
